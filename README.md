@@ -1,5 +1,22 @@
 # intus-windows-ae-assignment-26
 
+**Contents**
+
+- [How to run the project](#how-to-run-the-project)
+  - [Requirements](#requirements)
+  - [Quick start](#quick-start)
+  - [Script commands](#script-commands)
+  - [Running the steps by hand](#running-the-steps-by-hand)
+  - [Querying the semantic layer](#querying-the-semantic-layer)
+  - [Changing the reporting date](#changing-the-reporting-date)
+  - [Troubleshooting](#troubleshooting)
+  - [Notes](#notes)
+- [Project reference](#project-reference)
+  - [Architecture (medallion)](#architecture-medallion)
+  - [Project layout](#project-layout)
+  - [Lineage](#lineage)
+  - [Linting](#linting)
+  - [Naming conventions](#naming-conventions)
 
 # How to run the project
 
@@ -84,6 +101,47 @@ Stale, overdue and recent follow-up are all measured against a reporting date. T
 ```
 
 The dashboard reads the date from `dbt_project.yml`, so edit the file if you want the page and the tables to agree. Restart the app after the change.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `Could not set lock on file ... sales_pipeline.duckdb` | Another process has the database open. Stop the dashboard (or any open DuckDB session) and rerun the dbt command. |
+| `Port 8501 is already in use` | Another dashboard is running. Close it, or start this one elsewhere: `STREAMLIT_SERVER_PORT=8502 ./run.sh app`. |
+| `No .venv found` | Run `./run.sh setup` first. |
+| `Python 3.9 or newer is required` | Install Python and make sure `python3`, `python` or `py` is on your PATH. |
+| SSL certificate errors during install | Usually a company proxy or certificate. Ask IT (IT@optimizely.com) rather than disabling certificate checks. |
+| Metric query says a dimension does not exist | Check the `opportunity__` prefix, and run `dbt parse` after editing YAML. |
+
+## Notes
+
+- `run.sh` is tested on macOS from a clean copy of the project. `run.ps1` follows the same steps for native Windows, but has not been run, because no PowerShell was available here.
+- Everything stays on your machine. The dashboard listens on 127.0.0.1 only.
+- To start over, delete `.venv`, `target`, `logs` and `sales_pipeline.duckdb`, then run `./run.sh all`.
+
+# Project reference
+
+## Architecture (medallion)
+
+The project follows the medallion pattern: data moves through three layers, and each layer is cleaner and closer to the business than the one before. The folders use dbt's usual names (seeds, staging, intermediate, marts) rather than bronze, silver and gold, so this table shows how they line up.
+
+| Medallion layer | Purpose | In this project | Materialized as |
+|---|---|---|---|
+| Bronze (raw) | Source data exactly as received, no business logic | `seeds/` (`src_*` CSVs) | tables, loaded by `dbt seed` |
+| Silver (cleaned and conformed) | Typed, joined data that is still general purpose | `models/staging` (`stg_*`, type casting only) and `models/intermediate` (`int_*`, joins and rollups) | views |
+| Gold (business-ready) | Final tables shaped for one use, with the business rules applied | `models/marts` (`fct_sales_pipeline_health`), plus the semantic model and metrics built on it | table |
+
+How the layers are used here:
+
+- **Bronze:** the four CSVs are loaded unchanged. Nothing is filtered or renamed.
+- **Silver:** `stg_*` models only cast types, one per source. `int_*` models pick the latest stage per opportunity, roll up tasks, join everything together and add the base flags.
+- **Gold:** `fct_sales_pipeline_health` has one row per opportunity with the stale and follow-up flags. The semantic model reads only from gold, and the dashboard reads gold through MetricFlow.
+
+Rules of the layering:
+
+- A layer reads only from the layer directly below it. The one exception is the dashboard's follow-up queue, which reads the gold table directly.
+- Business definitions (eligibility, stale, follow-up) are applied as late as possible, so the earlier layers stay reusable.
+- There is a single gold model because there is a single use case. Another subject would add another `fct_` or `dim_` model in `models/marts`, reading from the same silver models.
 
 ## Project layout
 
@@ -218,20 +276,3 @@ Names say what a thing is, so a model's layer and a column's type can be read wi
 
 - Macros are named for what they return: a condition (`is_overdue_task`), a value (`reporting_date`) or a SQL fragment (`follow_up_reason_sql`).
 - Variables in `dbt_project.yml` are `snake_case` and hold business settings such as `reporting_date` and `stale_after_days`, so thresholds are never typed into models.
-
-## Troubleshooting
-
-| Problem | Fix |
-|---|---|
-| `Could not set lock on file ... sales_pipeline.duckdb` | Another process has the database open. Stop the dashboard (or any open DuckDB session) and rerun the dbt command. |
-| `Port 8501 is already in use` | Another dashboard is running. Close it, or start this one elsewhere: `STREAMLIT_SERVER_PORT=8502 ./run.sh app`. |
-| `No .venv found` | Run `./run.sh setup` first. |
-| `Python 3.9 or newer is required` | Install Python and make sure `python3`, `python` or `py` is on your PATH. |
-| SSL certificate errors during install | Usually a company proxy or certificate. Ask IT (IT@optimizely.com) rather than disabling certificate checks. |
-| Metric query says a dimension does not exist | Check the `opportunity__` prefix, and run `dbt parse` after editing YAML. |
-
-## Notes
-
-- `run.sh` is tested on macOS from a clean copy of the project. `run.ps1` follows the same steps for native Windows, but has not been run, because no PowerShell was available here.
-- Everything stays on your machine. The dashboard listens on 127.0.0.1 only.
-- To start over, delete `.venv`, `target`, `logs` and `sales_pipeline.duckdb`, then run `./run.sh all`.
