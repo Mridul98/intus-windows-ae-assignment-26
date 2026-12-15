@@ -13,6 +13,7 @@
   - [Notes](#notes)
 - [Project reference](#project-reference)
   - [Architecture (medallion)](#architecture-medallion)
+  - [Design decisions](#design-decisions)
   - [Project layout](#project-layout)
   - [Lineage](#lineage)
   - [Linting](#linting)
@@ -115,7 +116,7 @@ The dashboard reads the date from `dbt_project.yml`, so edit the file if you wan
 
 ## Notes
 
-- `run.sh` is tested on macOS from a clean copy of the project. `run.ps1` follows the same steps for native Windows, but has not been run, because no PowerShell was available here.
+- `run.sh` is tested on macOS from a clean copy of the project. `run.ps1` follows the same steps for native Windows but has not been tested.
 - Everything stays on your machine. The dashboard listens on 127.0.0.1 only.
 - To start over, delete `.venv`, `target`, `logs` and `sales_pipeline.duckdb`, then run `./run.sh all`.
 
@@ -123,7 +124,7 @@ The dashboard reads the date from `dbt_project.yml`, so edit the file if you wan
 
 ## Architecture (medallion)
 
-The project follows the medallion pattern: data moves through three layers, and each layer is cleaner and closer to the business than the one before. The folders use dbt's usual names (seeds, staging, intermediate, marts) rather than bronze, silver and gold, so this table shows how they line up.
+The project follows the medallion pattern, with three layers from raw to business-ready. The folders use dbt's usual names (seeds, staging, intermediate, marts), not bronze, silver and gold. This table maps one to the other.
 
 | Medallion layer | Purpose | In this project | Materialized as |
 |---|---|---|---|
@@ -131,17 +132,22 @@ The project follows the medallion pattern: data moves through three layers, and 
 | Silver (cleaned and conformed) | Typed, joined data that is still general purpose | `models/staging` (`stg_*`, type casting only) and `models/intermediate` (`int_*`, joins and rollups) | views |
 | Gold (business-ready) | Final tables shaped for one use, with the business rules applied | `models/marts` (`fct_sales_pipeline_health`), plus the semantic model and metrics built on it | table |
 
-How the layers are used here:
+What each layer does here:
 
 - **Bronze:** the four CSVs are loaded unchanged. Nothing is filtered or renamed.
 - **Silver:** `stg_*` models only cast types, one per source. `int_*` models pick the latest stage per opportunity, roll up tasks, join everything together and add the base flags.
 - **Gold:** `fct_sales_pipeline_health` has one row per opportunity with the stale and follow-up flags. The semantic model reads only from gold, and the dashboard reads gold through MetricFlow.
 
-Rules of the layering:
+Layer rules:
 
 - A layer reads only from the layer directly below it. The one exception is the dashboard's follow-up queue, which reads the gold table directly.
-- Business definitions (eligibility, stale, follow-up) are applied as late as possible, so the earlier layers stay reusable.
-- There is a single gold model because there is a single use case. Another subject would add another `fct_` or `dim_` model in `models/marts`, reading from the same silver models.
+- Business definitions (eligibility, stale, follow-up) are applied as late as possible, so earlier layers can be reused.
+- There is one gold model because there is one use case. A new subject would add another `fct_` or `dim_` model in `models/marts`, reading from the same silver models.
+
+## Design decisions
+
+- **Why medallion:** the four sources each need their own cleanup before they can be joined, and the business rules (eligible, stale, follow-up) are the part most likely to change. Layering keeps raw data untouched and separates cleanup from the rules. A rule change then touches only the last two models (`int_opportunity_flags` and the mart).
+- **Why this grain:** the question is which opportunities need follow-up, so one row per opportunity fits the queue and every metric, and amounts and counts sum without double counting. Stage history and tasks have many rows per opportunity, so each is reduced to one row before the joins, which stops the joins from multiplying rows.
 
 ## Project layout
 
@@ -236,14 +242,14 @@ SQL in `models/` and `tests/` is checked with SQLFluff, using its dbt templater 
 
 Settings are in `.sqlfluff`: lowercase keywords and functions, 4-space indents, lines up to 120 characters, DuckDB dialect (the SQL the macros render to). Macro files (`macros/`, `tests/generic/`) are not linted, because they are not plain SQL.
 
-Lint rules that are worth knowing here:
+Lint notes:
 - Table aliases must be explicit (`from opps as o`, not `from opps o`).
 - A macro call plus its alias counts as one line, so a long expansion followed by `as column_name` is put on two lines.
-- Models use `dbt_utils.star()` instead of `select *`. It reads the column list from the database, so run `build` before `lint`. Before the first build, lint still passes but only sees an empty column list for those models.
+- Models use `dbt_utils.star()` instead of `select *`. It reads columns from the database, so run `build` before `lint`. Before the first build, lint passes but sees no columns for those models.
 
 ## Naming conventions
 
-Names say what a thing is, so a model's layer and a column's type can be read without opening the file.
+All names are `snake_case`. A model's layer and a column's type can be read from its name.
 
 **Models and files**
 
@@ -256,7 +262,7 @@ Names say what a thing is, so a model's layer and a column's type can be read wi
 | YAML files | `_<folder or purpose>.yml`, underscore first so they sort to the top | `_marts.yml`, `_semantic_models.yml` |
 | Singular tests | `assert_<what must be true>` | `assert_flag_logic_consistent` |
 
-**Columns** (all `snake_case`)
+**Columns**
 
 | Kind | Rule | Example |
 |---|---|---|
@@ -275,4 +281,4 @@ Names say what a thing is, so a model's layer and a column's type can be read wi
 **Macros and variables**
 
 - Macros are named for what they return: a condition (`is_overdue_task`), a value (`reporting_date`) or a SQL fragment (`follow_up_reason_sql`).
-- Variables in `dbt_project.yml` are `snake_case` and hold business settings such as `reporting_date` and `stale_after_days`, so thresholds are never typed into models.
+- Variables in `dbt_project.yml` hold business settings such as `reporting_date` and `stale_after_days`, so thresholds are not typed into models.
