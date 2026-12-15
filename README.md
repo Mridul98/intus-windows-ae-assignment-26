@@ -15,7 +15,7 @@ Nothing else is needed. The database is a local DuckDB file that dbt creates.
 macOS, Linux, and Windows (Git Bash or WSL):
 
 ```bash
-./run.sh all     # install, build, test, validate
+./run.sh all     # install, build, test, lint, validate
 ./run.sh app     # start the dashboard
 ```
 
@@ -34,13 +34,14 @@ Then open http://127.0.0.1:8501.
 
 | Command | What it does |
 |---|---|
-| `setup` | Creates `.venv` and installs `requirements.txt` |
+| `setup` | Creates `.venv`, installs `requirements.txt` and the dbt packages (`dbt deps`) |
+| `lint` | Lints the SQL in `models/` and `tests/` with SQLFluff (run after `build`) |
 | `build` | `dbt seed`, `dbt run`, `dbt test` |
 | `validate` | `dbt parse` and `mf validate-configs` (checks the semantic layer) |
 | `app` | Starts the Streamlit dashboard |
-| `all` | `setup`, `build`, `validate` (does not start the app) |
+| `all` | `setup`, `build`, `lint`, `validate` (does not start the app) |
 
-Expected results after `all`: 4 seeds loaded, 8 models built, 25 tests passed, and `mf validate-configs` reporting 0 errors.
+Expected results after `all`: 4 seeds loaded, 10 models built, 29 tests passed, lint clean, and `mf validate-configs` reporting 0 errors.
 
 ## Running the steps by hand
 
@@ -49,6 +50,7 @@ Use the virtual environment's executables. On macOS and Linux they are in `.venv
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+.venv/bin/dbt deps              # installs dbt_utils from packages.yml
 
 .venv/bin/dbt seed
 .venv/bin/dbt run
@@ -91,11 +93,131 @@ The dashboard reads the date from `dbt_project.yml`, so edit the file if you wan
 | `models/staging`, `intermediate`, `marts` | dbt models, YAML docs and tests |
 | `models/marts/_semantic_models.yml` | Semantic model and metrics |
 | `models/marts/_exposures.yml` | Dashboard exposure |
+| `packages.yml` | dbt packages (`dbt_utils`) |
 | `macros/` | Reusable business-rule macros |
+| `.sqlfluff`, `.sqlfluffignore` | Lint settings and excluded paths |
 | `tests/` | Singular and generic tests |
 | `app/streamlit_app.py` | The dashboard |
 | `.streamlit/config.toml` | Fixed host and port for the dashboard |
-| `SUMMARY.md` | Design, assumptions, lineage, validation |
+| `SUMMARY.md` | Design, assumptions, validation, limitations |
+
+## Lineage
+
+Generated from the `parent_map` in `target/manifest.json`. Arrows point from a parent to the node built from it.
+
+```mermaid
+flowchart LR
+    s1[src_crm_opportunities] --> a1[stg_opportunities]
+    s2[src_sales_people] --> a2[stg_sales_people]
+    s3[src_opportunity_stage_history] --> a3[stg_stage_history]
+    s4[src_crm_tasks] --> a4[stg_tasks]
+
+    a3 --> i1[int_opportunity_latest_stage]
+    a4 --> i2[int_opportunity_task_summary]
+
+    a1 --> i3[int_opportunity_enriched]
+    a2 --> i3
+    i1 --> i3
+    i2 --> i3
+    i3 --> i4[int_opportunity_flags]
+
+    i4 --> f[fct_sales_pipeline_health]
+
+    f --> sm{{semantic model: sales_pipeline_health}}
+    sm --> m1([eligible_active_pipeline_amount])
+    sm --> m2([stale_pipeline_amount])
+    sm --> m3([stale_opportunity_count])
+    sm --> m4([follow_up_pipeline_amount])
+    sm --> m5([eligible_opportunity_count])
+    sm --> m6([avg_days_in_current_stage])
+    m1 --> m7([stale_pipeline_rate])
+    m2 --> m7
+
+    f --> e[[exposure: sales_pipeline_follow_up_dashboard]]
+    m1 --> e
+    m2 --> e
+    m3 --> e
+    m4 --> e
+    m5 --> e
+    m6 --> e
+    m7 --> e
+```
+
+The same lineage as a list:
+
+| Node | Type | Built from |
+|---|---|---|
+| `src_crm_opportunities` | seed | CSV |
+| `src_sales_people` | seed | CSV |
+| `src_opportunity_stage_history` | seed | CSV |
+| `src_crm_tasks` | seed | CSV |
+| `stg_opportunities` | staging | `src_crm_opportunities` |
+| `stg_sales_people` | staging | `src_sales_people` |
+| `stg_stage_history` | staging | `src_opportunity_stage_history` |
+| `stg_tasks` | staging | `src_crm_tasks` |
+| `int_opportunity_latest_stage` | intermediate | `stg_stage_history` |
+| `int_opportunity_task_summary` | intermediate | `stg_tasks` |
+| `int_opportunity_enriched` | intermediate | `stg_opportunities`, `stg_sales_people`, `int_opportunity_latest_stage`, `int_opportunity_task_summary` |
+| `int_opportunity_flags` | intermediate | `int_opportunity_enriched` |
+| `fct_sales_pipeline_health` | mart | `int_opportunity_flags` |
+| `sales_pipeline_health` | semantic model | `fct_sales_pipeline_health` |
+| `stale_pipeline_rate` | metric | `stale_pipeline_amount`, `eligible_active_pipeline_amount` |
+| other six metrics | metric | `sales_pipeline_health` |
+| `sales_pipeline_follow_up_dashboard` | exposure | `fct_sales_pipeline_health` and all seven metrics |
+
+`metricflow_time_spine` has no parents. It is a generated date table that MetricFlow uses for time handling.
+
+## Linting
+
+SQL in `models/` and `tests/` is checked with SQLFluff, using its dbt templater so `ref()`, `var()` and the macros are expanded before the rules run.
+
+```bash
+./run.sh lint                          # check
+.venv/bin/sqlfluff fix models tests    # apply safe automatic fixes, then review the diff
+```
+
+Settings are in `.sqlfluff`: lowercase keywords and functions, 4-space indents, lines up to 120 characters, DuckDB dialect (the SQL the macros render to). Macro files (`macros/`, `tests/generic/`) are not linted, because they are not plain SQL.
+
+Lint rules that are worth knowing here:
+- Table aliases must be explicit (`from opps as o`, not `from opps o`).
+- A macro call plus its alias counts as one line, so a long expansion followed by `as column_name` is put on two lines.
+- Models use `dbt_utils.star()` instead of `select *`. It reads the column list from the database, so run `build` before `lint`. Before the first build, lint still passes but only sees an empty column list for those models.
+
+## Naming conventions
+
+Names say what a thing is, so a model's layer and a column's type can be read without opening the file.
+
+**Models and files**
+
+| Layer | Pattern | Example |
+|---|---|---|
+| Seed (raw source) | `src_<system>_<entity>` | `src_crm_opportunities` |
+| Staging | `stg_<entity>`, one per source, casting only | `stg_tasks` |
+| Intermediate | `int_<entity>_<what it computes>` | `int_opportunity_latest_stage` |
+| Mart | `fct_<subject>` for facts (`dim_` for dimensions) | `fct_sales_pipeline_health` |
+| YAML files | `_<folder or purpose>.yml`, underscore first so they sort to the top | `_marts.yml`, `_semantic_models.yml` |
+| Singular tests | `assert_<what must be true>` | `assert_flag_logic_consistent` |
+
+**Columns** (all `snake_case`)
+
+| Kind | Rule | Example |
+|---|---|---|
+| Keys | `<entity>_id` | `opportunity_id`, `owner_id` |
+| Yes/no flags | `is_` or `has_` prefix | `is_stale`, `has_recent_followup` |
+| Dates and timestamps | `_date` for dates, `_at` for timestamps | `created_date`, `latest_stage_changed_at` |
+| Counts, amounts, durations | `_count`, `_amount`, `days_` prefix | `open_task_count`, `opportunity_amount`, `days_in_current_stage` |
+
+`requires_follow_up` is the one flag without a prefix. It reads as a sentence, and it is the name used in the assignment.
+
+**Semantic layer**
+
+- Metrics are `snake_case` and start with the scope or the measure, for example `stale_pipeline_amount` and `eligible_opportunity_count`.
+- Dimensions are queried as `<entity>__<dimension>` (two underscores), for example `opportunity__team_lead`.
+
+**Macros and variables**
+
+- Macros are named for what they return: a condition (`is_overdue_task`), a value (`reporting_date`) or a SQL fragment (`follow_up_reason_sql`).
+- Variables in `dbt_project.yml` are `snake_case` and hold business settings such as `reporting_date` and `stale_after_days`, so thresholds are never typed into models.
 
 ## Troubleshooting
 

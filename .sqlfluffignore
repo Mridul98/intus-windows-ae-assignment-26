@@ -1,0 +1,6 @@
+target/
+dbt_packages/
+.venv/
+logs/
+macros/
+tests/generic/

@@ -27,13 +27,13 @@
 {% macro follow_up_reason_sql(stale_days) -%}
     {%- set joined -%}
         {{ dbt.concat([
-            "case when is_stale then '; Stale: no stage change in over " ~ stale_days ~ " days' else '' end",
+            "case when days_in_current_stage > " ~ stale_days ~ " then '; Stale: no stage change in over " ~ stale_days ~ " days' else '' end",
             "case when overdue_task_count > 0 then '; Overdue tasks (' || cast(overdue_task_count as " ~ dbt.type_string() ~ ") || ')' else '' end",
             "case when not has_recent_followup then '; No recent follow-up activity' else '' end"
         ]) }}
     {%- endset -%}
     case
-        when not (is_stale or overdue_task_count > 0 or not has_recent_followup) then null
+        when not (days_in_current_stage > {{ stale_days }} or overdue_task_count > 0 or not has_recent_followup) then null
         else {{ dbt.right(joined, dbt.length(joined) ~ ' - 2') }}
     end
 {%- endmacro %}

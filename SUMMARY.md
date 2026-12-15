@@ -6,7 +6,11 @@ Layers: seeds (`src_*`), staging (`stg_*`, type casting only), intermediate, mar
 
 - `int_opportunity_latest_stage`: latest stage per opportunity.
 - `int_opportunity_task_summary`: open and overdue task counts and latest task activity per opportunity.
-- `fct_sales_pipeline_health`: the final mart.
+- `int_opportunity_enriched`: opportunities joined to owner, latest stage and task rollup, with day counts.
+- `int_opportunity_flags`: adds the eligibility and recent follow-up flags.
+- `fct_sales_pipeline_health`: the final mart. It adds the stale, requires-follow-up and reason columns.
+
+Models select columns with `dbt_utils.star()` instead of `select *`.
 
 The final grain is one row per opportunity (20 rows). It is enforced by a unique and not-null test on `opportunity_id` and by a test that the row count matches the source.
 
@@ -28,64 +32,7 @@ The dashboard is a Streamlit app, `app/streamlit_app.py` (screenshot: `app/dashb
 
 ## Lineage
 
-Generated from the `parent_map` in `target/manifest.json`. Arrows point from a parent to the node built from it.
-
-```mermaid
-flowchart LR
-    s1[src_crm_opportunities] --> a1[stg_opportunities]
-    s2[src_sales_people] --> a2[stg_sales_people]
-    s3[src_opportunity_stage_history] --> a3[stg_stage_history]
-    s4[src_crm_tasks] --> a4[stg_tasks]
-
-    a3 --> i1[int_opportunity_latest_stage]
-    a4 --> i2[int_opportunity_task_summary]
-
-    a1 --> f[fct_sales_pipeline_health]
-    a2 --> f
-    i1 --> f
-    i2 --> f
-
-    f --> sm{{semantic model: sales_pipeline_health}}
-    sm --> m1([eligible_active_pipeline_amount])
-    sm --> m2([stale_pipeline_amount])
-    sm --> m3([stale_opportunity_count])
-    sm --> m4([follow_up_pipeline_amount])
-    sm --> m5([eligible_opportunity_count])
-    sm --> m6([avg_days_in_current_stage])
-    m1 --> m7([stale_pipeline_rate])
-    m2 --> m7
-
-    f --> e[[exposure: sales_pipeline_follow_up_dashboard]]
-    m1 --> e
-    m2 --> e
-    m3 --> e
-    m4 --> e
-    m5 --> e
-    m6 --> e
-    m7 --> e
-```
-
-The same lineage as a list:
-
-| Node | Type | Built from |
-|---|---|---|
-| `src_crm_opportunities` | seed | CSV |
-| `src_sales_people` | seed | CSV |
-| `src_opportunity_stage_history` | seed | CSV |
-| `src_crm_tasks` | seed | CSV |
-| `stg_opportunities` | staging | `src_crm_opportunities` |
-| `stg_sales_people` | staging | `src_sales_people` |
-| `stg_stage_history` | staging | `src_opportunity_stage_history` |
-| `stg_tasks` | staging | `src_crm_tasks` |
-| `int_opportunity_latest_stage` | intermediate | `stg_stage_history` |
-| `int_opportunity_task_summary` | intermediate | `stg_tasks` |
-| `fct_sales_pipeline_health` | mart | `stg_opportunities`, `stg_sales_people`, `int_opportunity_latest_stage`, `int_opportunity_task_summary` |
-| `sales_pipeline_health` | semantic model | `fct_sales_pipeline_health` |
-| `stale_pipeline_rate` | metric | `stale_pipeline_amount`, `eligible_active_pipeline_amount` |
-| other six metrics | metric | `sales_pipeline_health` |
-| `sales_pipeline_follow_up_dashboard` | exposure | `fct_sales_pipeline_health` and all seven metrics |
-
-`metricflow_time_spine` has no parents. It is a generated date table that MetricFlow uses for time handling.
+The lineage diagram and table are in `README.md`.
 
 ## Assumptions
 
@@ -106,10 +53,12 @@ Environment: dbt-core 1.11.2, dbt-duckdb 1.11.1, MetricFlow 0.214.0, local DuckD
 
 | Command | Result |
 |---|---|
+| `sqlfluff lint models tests` | no violations |
 | `dbt parse` | succeeded |
 | `dbt seed` | 4 seeds loaded |
-| `dbt run` | 8 models, 0 errors |
-| `dbt test` | 25 tests passed, 0 failed |
+| `dbt deps` | `dbt_utils` 1.4.2 installed |
+| `dbt run` | 10 models, 0 errors |
+| `dbt test` | 29 tests passed, 0 failed |
 | `mf validate-configs` | 0 errors, including checks against the database |
 
 The tests cover unique and not-null keys, accepted values for `pipeline_category`, not-null flags, a non-negative days check, flag consistency, and mart row coverage.

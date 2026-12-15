@@ -6,6 +6,18 @@ models:
     columns:
       - name: opportunity_id
         data_tests: [unique, not_null]
+  - name: int_opportunity_enriched
+    description: >
+      Opportunities joined to owner, latest stage and task rollup, with day counts measured against the
+      reporting date. One row per opportunity.
+    columns:
+      - name: opportunity_id
+        data_tests: [unique, not_null]
+  - name: int_opportunity_flags
+    description: Adds is_eligible_active and has_recent_followup, which the mart builds its stale and follow-up flags on.
+    columns:
+      - name: opportunity_id
+        data_tests: [unique, not_null]
   - name: int_opportunity_task_summary
     description: Task rollup per opportunity, using the reporting_date var for overdue logic.
     columns:

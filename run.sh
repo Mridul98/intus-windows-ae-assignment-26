@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Project runner for macOS, Linux, and Windows (Git Bash or WSL).
-# Usage: ./run.sh {setup|build|validate|app|all}
+# Usage: ./run.sh {setup|lint|build|validate|app|all}
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -10,11 +10,12 @@ usage() {
   cat <<USAGE
 Usage: ./run.sh <command>
 
-  setup     create the virtual environment and install requirements.txt
+  setup     create the virtual environment, install requirements.txt and dbt packages
+  lint      lint the SQL in models/ and tests/ with SQLFluff (run after build)
   build     dbt seed, dbt run, dbt test
   validate  dbt parse and mf validate-configs (semantic layer)
   app       start the Streamlit dashboard at http://127.0.0.1:8501
-  all       setup, build and validate (does not start the app)
+  all       setup, build, lint and validate (does not start the app)
 USAGE
 }
 
@@ -54,7 +55,15 @@ cmd_setup() {
   bin="$(venv_bin)"
   "$bin/python" -m pip install --quiet --upgrade pip
   "$bin/python" -m pip install --quiet -r requirements.txt
+  "$bin/dbt" deps
   echo "Setup complete."
+}
+
+cmd_lint() {
+  require_venv
+  local bin
+  bin="$(venv_bin)"
+  "$bin/sqlfluff" lint models tests
 }
 
 cmd_build() {
@@ -84,9 +93,10 @@ cmd_app() {
 
 case "${1:-}" in
   setup)    cmd_setup ;;
+  lint)     cmd_lint ;;
   build)    cmd_build ;;
   validate) cmd_validate ;;
   app)      cmd_app ;;
-  all)      cmd_setup; cmd_build; cmd_validate ;;
+  all)      cmd_setup; cmd_build; cmd_lint; cmd_validate ;;
   *)        usage; [ -z "${1:-}" ] || exit 1 ;;
 esac

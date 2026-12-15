@@ -1,5 +1,5 @@
 # Project runner for native Windows PowerShell.
-# Usage: .\run.ps1 {setup|build|validate|app|all}
+# Usage: .\run.ps1 {setup|lint|build|validate|app|all}
 # If scripts are blocked, run once: Set-ExecutionPolicy -Scope Process Bypass
 param([Parameter(Position = 0)][string]$Command = "")
 
@@ -11,11 +11,12 @@ function Show-Usage {
     @"
 Usage: .\run.ps1 <command>
 
-  setup     create the virtual environment and install requirements.txt
+  setup     create the virtual environment, install requirements.txt and dbt packages
+  lint      lint the SQL in models/ and tests/ with SQLFluff (run after build)
   build     dbt seed, dbt run, dbt test
   validate  dbt parse and mf validate-configs (semantic layer)
   app       start the Streamlit dashboard at http://127.0.0.1:8501
-  all       setup, build and validate (does not start the app)
+  all       setup, build, lint and validate (does not start the app)
 "@
 }
 
@@ -56,7 +57,13 @@ function Invoke-Setup {
     $python = Join-Path (Get-VenvBin) "python"
     Invoke-Checked $python @("-m", "pip", "install", "--quiet", "--upgrade", "pip")
     Invoke-Checked $python @("-m", "pip", "install", "--quiet", "-r", "requirements.txt")
+    Invoke-Checked (Join-Path (Get-VenvBin) "dbt") @("deps")
     Write-Host "Setup complete."
+}
+
+function Invoke-Lint {
+    Assert-Venv
+    Invoke-Checked (Join-Path (Get-VenvBin) "sqlfluff") @("lint", "models", "tests")
 }
 
 function Invoke-Build {
@@ -80,9 +87,10 @@ function Invoke-App {
 
 switch ($Command) {
     "setup"    { Invoke-Setup }
+    "lint"     { Invoke-Lint }
     "build"    { Invoke-Build }
     "validate" { Invoke-Validate }
     "app"      { Invoke-App }
-    "all"      { Invoke-Setup; Invoke-Build; Invoke-Validate }
+    "all"      { Invoke-Setup; Invoke-Build; Invoke-Lint; Invoke-Validate }
     default    { Show-Usage; if ($Command -ne "") { exit 1 } }
 }
