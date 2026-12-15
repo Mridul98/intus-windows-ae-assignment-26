@@ -1,0 +1,7 @@
+sales_pipeline:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: sales_pipeline.duckdb
+      threads: 1

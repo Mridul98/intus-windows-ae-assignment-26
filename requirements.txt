@@ -1,0 +1,7 @@
+# Versions this project was built and tested with.
+dbt-core==1.11.2
+dbt-duckdb==1.11.1
+dbt-metricflow==0.16.0
+streamlit==1.68.0
+pandas==3.1.2
+PyYAML==6.0.4

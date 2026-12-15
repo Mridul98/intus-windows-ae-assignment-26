@@ -1,0 +1,119 @@
+version: 2
+
+semantic_models:
+  - name: sales_pipeline_health
+    description: >
+      Semantic model over fct_sales_pipeline_health (grain: one row per opportunity).
+      Supports analysis by team lead, owner, pipeline category, eligibility and follow-up status.
+    model: ref('fct_sales_pipeline_health')
+    defaults:
+      agg_time_dimension: created_date
+
+    entities:
+      - name: opportunity
+        type: primary
+        expr: opportunity_id
+
+    dimensions:
+      - name: created_date
+        type: time
+        type_params: {time_granularity: day}
+      - name: team_lead
+        type: categorical
+      - name: owner_name
+        type: categorical
+      - name: pipeline_category
+        type: categorical
+      - name: latest_stage
+        type: categorical
+      - name: is_eligible_active
+        type: categorical
+      - name: is_stale
+        type: categorical
+      - name: has_recent_followup
+        type: categorical
+      - name: requires_follow_up
+        type: categorical
+
+    measures:
+      - name: opportunity_amount_total
+        description: Sum of opportunity_amount (nulls ignored).
+        agg: sum
+        expr: opportunity_amount
+      - name: opportunity_count
+        description: Distinct opportunities.
+        agg: count_distinct
+        expr: opportunity_id
+      - name: days_in_current_stage_avg
+        description: Average days since the latest stage change (opportunities without stage history are ignored).
+        agg: average
+        expr: days_in_current_stage
+
+metrics:
+  - name: eligible_active_pipeline_amount
+    label: Eligible active pipeline amount
+    description: >
+      Sum of opportunity amount where the opportunity is not a test record, its owner is active with role
+      Sales Representative or Sales Manager, and its pipeline category is active. Filter: is_eligible_active = true.
+    type: simple
+    type_params:
+      measure: opportunity_amount_total
+    filter: |
+      {{ Dimension('opportunity__is_eligible_active') }} = true
+
+  - name: stale_pipeline_amount
+    label: Stale pipeline amount
+    description: >
+      Sum of opportunity amount for eligible active opportunities whose latest stage change was more than
+      14 days before the reporting date. Filter: is_stale = true.
+    type: simple
+    type_params:
+      measure: opportunity_amount_total
+    filter: |
+      {{ Dimension('opportunity__is_stale') }} = true
+
+  - name: stale_opportunity_count
+    label: Stale opportunity count
+    description: Number of stale eligible active opportunities (is_stale = true).
+    type: simple
+    type_params:
+      measure: opportunity_count
+    filter: |
+      {{ Dimension('opportunity__is_stale') }} = true
+
+  - name: stale_pipeline_rate
+    label: Stale pipeline rate
+    description: Stale pipeline amount divided by eligible active pipeline amount.
+    type: ratio
+    type_params:
+      numerator: stale_pipeline_amount
+      denominator: eligible_active_pipeline_amount
+
+  - name: follow_up_pipeline_amount
+    label: Pipeline requiring follow-up amount
+    description: >
+      Sum of opportunity amount for eligible opportunities that are stale, have one or more overdue tasks,
+      or have no recent follow-up activity. Filter: requires_follow_up = true.
+    type: simple
+    type_params:
+      measure: opportunity_amount_total
+    filter: |
+      {{ Dimension('opportunity__requires_follow_up') }} = true
+
+  - name: eligible_opportunity_count
+    label: Eligible opportunity count
+    description: Number of opportunities eligible for the active pipeline (is_eligible_active = true).
+    type: simple
+    type_params:
+      measure: opportunity_count
+    filter: |
+      {{ Dimension('opportunity__is_eligible_active') }} = true
+
+  - name: avg_days_in_current_stage
+    label: Average days in current stage
+    description: Average days in the current stage across eligible active opportunities (is_eligible_active = true).
+    type: simple
+    type_params:
+      measure: days_in_current_stage_avg
+    filter: |
+      {{ Dimension('opportunity__is_eligible_active') }} = true

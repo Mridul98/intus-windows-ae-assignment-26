@@ -1,0 +1,25 @@
+version: 2
+
+exposures:
+  - name: sales_pipeline_follow_up_dashboard
+    label: Sales Pipeline Follow-up Dashboard
+    type: dashboard
+    maturity: low
+    url: http://127.0.0.1:8501
+    description: >
+      One-page Streamlit dashboard (app/streamlit_app.py) for Sales Operations and team leads: KPI summary,
+      team-lead comparison, stage bottleneck view and follow-up queue. KPIs and charts are MetricFlow queries
+      against the semantic model; the follow-up queue reads the mart directly.
+      Start with `.venv/bin/streamlit run app/streamlit_app.py` (host and port fixed in .streamlit/config.toml).
+    depends_on:
+      - ref('fct_sales_pipeline_health')
+      - metric('eligible_active_pipeline_amount')
+      - metric('stale_pipeline_amount')
+      - metric('stale_pipeline_rate')
+      - metric('stale_opportunity_count')
+      - metric('follow_up_pipeline_amount')
+      - metric('eligible_opportunity_count')
+      - metric('avg_days_in_current_stage')
+    owner:
+      name: Sales Operations
+      email: salesops@example.com

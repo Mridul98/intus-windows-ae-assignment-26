@@ -1,0 +1,43 @@
+name: sales_pipeline
+version: "1.0.0"
+config-version: 2
+profile: sales_pipeline
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+target-path: target
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # Reporting date used for stale / overdue / recent-follow-up logic.
+  # Source data runs to 2026-08-20, so the default is the next day. Override: --vars '{reporting_date: "2026-09-01"}'
+  reporting_date: "2026-08-21"
+  stale_after_days: 14
+  recent_followup_days: 14
+  pipeline_stages:
+    active: [New, Qualified, Proposal, Negotiation]
+    on_hold: [On Hold]
+    won: [Closed Won]
+    lost: [Closed Lost]
+  completed_task_status: Completed
+  unknown_pipeline_category: unknown
+  eligible_owner_roles: [Sales Representative, Sales Manager]
+
+seeds:
+  sales_pipeline:
+    +column_types:
+      created_at: timestamp
+      completed_at: timestamp
+      changed_at: timestamp
+      due_date: date
+      amount: numeric(18,2)
+    src_crm_opportunities:
+      +column_types: {is_test_record: boolean}
+    src_sales_people:
+      +column_types: {is_active: boolean}
+
+models:
+  sales_pipeline:
+    staging: {+materialized: view}
+    intermediate: {+materialized: view}
+    marts: {+materialized: table}

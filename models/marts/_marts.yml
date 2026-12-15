@@ -1,0 +1,79 @@
+version: 2
+
+models:
+  - name: fct_sales_pipeline_health
+    description: >
+      Sales pipeline follow-up mart. Grain: one row per opportunity. Combines CRM opportunities, owner
+      attributes, latest stage and task activity, evaluated as of the `reporting_date` var.
+    config:
+      meta: {owner: sales-operations}
+    columns:
+      - name: opportunity_id
+        description: CRM opportunity identifier (primary key).
+        data_tests: [unique, not_null]
+      - name: opportunity_name
+        description: Opportunity display name.
+        data_tests: [not_null]
+      - name: owner_id
+        description: Owner employee id. May not exist in sales_people (e.g. OPP-013 -> E404).
+      - name: owner_name
+        description: Owner name. Null when the owner is not in the sales people source.
+      - name: owner_role
+        description: Owner job role.
+      - name: owner_is_active
+        description: Whether the owner is active. Null when the owner is unknown.
+      - name: team_lead
+        description: Owner's team lead.
+      - name: latest_stage
+        description: Stage name from the most recent stage-history event; null when there is no history.
+      - name: pipeline_category
+        description: Category derived from latest stage (active, on_hold, won, lost, unknown).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [active, on_hold, won, lost, unknown]
+      - name: opportunity_amount
+        description: Opportunity amount. Null for some opportunities (e.g. OPP-010); nulls are ignored by sums.
+      - name: created_date
+        description: Date the opportunity was created.
+      - name: is_test_record
+        description: True for test records, which are never eligible.
+      - name: latest_stage_changed_at
+        description: Timestamp of the latest stage change.
+      - name: days_in_current_stage
+        description: Whole days between the latest stage change date and the reporting date.
+        data_tests: [non_negative]
+      - name: is_eligible_active
+        description: >
+          True when not a test record, owner is active, owner role is Sales Representative or Sales Manager,
+          and pipeline_category is active.
+        data_tests: [not_null]
+      - name: is_stale
+        description: Eligible and days_in_current_stage > 14.
+        data_tests: [not_null]
+      - name: open_task_count
+        description: Tasks whose status is not Completed.
+      - name: overdue_task_count
+        description: Open tasks with a due date before the reporting date.
+      - name: latest_task_activity_at
+        description: Latest completed_at; if no completed task, latest task created_at.
+      - name: days_since_last_task_activity
+        description: Whole days between latest task activity date and the reporting date.
+      - name: has_recent_followup
+        description: Latest task activity within the last 14 days.
+      - name: requires_follow_up
+        description: Eligible and (stale or has overdue tasks or has no recent follow-up).
+        data_tests: [not_null]
+      - name: follow_up_reason
+        description: Semicolon-separated reasons; null when no follow-up is required or not eligible.
+
+  - name: metricflow_time_spine
+    description: Daily date spine required by the dbt Semantic Layer (MetricFlow).
+    time_spine:
+      standard_granularity_column: date_day
+    columns:
+      - name: date_day
+        description: Calendar day.
+        granularity: day
+        data_tests: [unique, not_null]

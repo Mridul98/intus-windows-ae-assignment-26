@@ -1,0 +1,23 @@
+version: 2
+
+models:
+  - name: stg_opportunities
+    description: Typed CRM opportunities. One row per opportunity.
+    columns:
+      - name: opportunity_id
+        data_tests: [unique, not_null]
+  - name: stg_sales_people
+    description: Typed sales people. One row per employee.
+    columns:
+      - name: employee_id
+        data_tests: [unique, not_null]
+  - name: stg_tasks
+    description: Typed CRM tasks. Includes orphan tasks with no opportunity_id.
+    columns:
+      - name: task_id
+        data_tests: [unique, not_null]
+  - name: stg_stage_history
+    description: Typed stage-change events.
+    columns:
+      - name: stage_event_id
+        data_tests: [unique, not_null]

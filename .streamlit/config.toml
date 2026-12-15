@@ -1,0 +1,9 @@
+# Fixed address so the dbt exposure URL (models/marts/_exposures.yml) is always correct.
+# Bound to loopback only: the dashboard is not reachable from other machines.
+[server]
+address = "127.0.0.1"
+port = 8501
+headless = true
+
+[browser]
+gatherUsageStats = false

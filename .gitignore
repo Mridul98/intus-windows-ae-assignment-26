@@ -1,0 +1,29 @@
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# dbt build output and local state
+target/
+dbt_packages/
+logs/
+.user.yml
+
+# Local DuckDB database (rebuilt by `dbt seed && dbt run`)
+*.duckdb
+*.duckdb.wal
+*.duckdb.tmp/
+
+# Secrets and local config. Do not commit credentials.
+# .streamlit/config.toml (host and port only) is committed on purpose.
+.env
+.env.*
+.streamlit/secrets.toml
+profiles.local.yml
+
+# Editor and OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp
